@@ -5,6 +5,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import com.example.offlinecardvault.data.VaultCardRepository
 import com.example.offlinecardvault.domain.model.CardValidator
 import com.example.offlinecardvault.domain.model.DebitCard
@@ -97,6 +101,55 @@ class VaultUiInstrumentedTest {
         composeRule.onNodeWithContentDescription("${first.cardNetwork.displayName} card for ${first.cardholderName}")
             .performClick()
         assertEquals(first.id, tappedCardId)
+    }
+
+    @Test
+    fun circularSwipeAdvancesInBothDirectionsAndExpandedSelectorShowsFirstNameAndNetworkOnly() {
+        val sampleCards = SyntheticDemoCards.sampleCards()
+        val repo = FakeRepository(sampleCards)
+        val session = VaultSessionManager(VaultAuthManager(DummyStore(), DummyWrapper()))
+        val vm = CardStackViewModel(repo, session)
+
+        composeRule.setContent {
+            OfflineCardVaultTheme {
+                CardStackScreen(
+                    viewModel = vm,
+                    onCardSelected = {},
+                    onAddCardClick = {},
+                    onSettingsClick = {}
+                )
+            }
+        }
+
+        val firstCardNode = composeRule.onNodeWithContentDescription(
+            "${sampleCards[0].cardNetwork.displayName} card for ${sampleCards[0].cardholderName}"
+        )
+        firstCardNode.performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals(1, vm.uiState.value.activeIndex)
+
+        val secondCardNode = composeRule.onNodeWithContentDescription(
+            "${sampleCards[1].cardNetwork.displayName} card for ${sampleCards[1].cardholderName}"
+        )
+        secondCardNode.performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertEquals(2, vm.uiState.value.activeIndex)
+
+        // Swipe down expands selector showing only network + first name
+        composeRule.onNodeWithContentDescription(
+            "${sampleCards[2].cardNetwork.displayName} card for ${sampleCards[2].cardholderName}"
+        ).performTouchInput { swipeDown() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("SLOANE").assertIsDisplayed()
+        composeRule.onNodeWithText("•••• 0001").assertDoesNotExist()
+        composeRule.onNodeWithText(sampleCards[3].bankName).assertDoesNotExist()
+
+        // Selecting 4th card collapses selector and sets it active
+        composeRule.onNodeWithContentDescription("Select American Express card for Sloane").performClick()
+        composeRule.waitForIdle()
+        assertEquals(3, vm.uiState.value.activeIndex)
+        assertEquals(false, vm.uiState.value.isExpanded)
     }
 
     @Test

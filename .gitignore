@@ -8,3 +8,63 @@ keystore/*.jks
 keystore/*.keystore
 keystore.properties
 !gradle/wrapper/gradle-wrapper.jar
+
+
+# ==========================================
+# CRITICAL SECRETS, KEYS & CREDENTIALS
+# ==========================================
+# Keystores & signing credentials (NEVER commit these)
+*.keystore
+*.jks
+*.p12
+*.pem
+signing.properties
+keystore.properties
+
+# Firebase & Google Cloud configs
+google-services.json
+firebase-adminsdk-*.json
+
+# Environment variables & API keys
+.env
+.env.*
+secrets.properties
+apikeys.properties
+
+# ==========================================
+# LOCAL MACHINE PATHS & GRADLE
+# ==========================================
+# Contains local Android SDK/NDK paths (auto-generated per machine)
+local.properties
+
+# Gradle files & caches
+.gradle/
+**/build/
+!src/**/build/
+
+# ==========================================
+# ANDROID STUDIO & IDE FILES
+# ==========================================
+.idea/
+*.iml
+*.ipr
+*.iws
+.navigation/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# ==========================================
+# GENERATED PACKAGES & LOGS
+# ==========================================
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.log
+hs_err_pid*
+
+# OS-specific junk
+.DS_Store
+Thumbs.db
