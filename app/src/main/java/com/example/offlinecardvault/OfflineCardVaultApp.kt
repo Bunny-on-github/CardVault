@@ -8,6 +8,8 @@ import android.content.IntentFilter
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.example.offlinecardvault.audio.AndroidVaultSoundEffects
+import com.example.offlinecardvault.audio.SoundEffectsPlayer
 import com.example.offlinecardvault.data.EncryptedCardRepository
 import com.example.offlinecardvault.data.VaultDatabase
 import com.example.offlinecardvault.security.CryptoManager
@@ -29,6 +31,10 @@ class AppContainer(context: Context) {
         store = authStore,
         hardwareWrapper = cryptoManager
     )
+    val soundEffects: SoundEffectsPlayer = AndroidVaultSoundEffects(
+        context = appContext,
+        initialEnabled = authStore.load().soundEffectsEnabled
+    )
 
     lateinit var cardRepository: EncryptedCardRepository
         private set
@@ -44,7 +50,10 @@ class AppContainer(context: Context) {
 
     init {
         cardRepository = EncryptedCardRepository(
-            databaseProvider = { dbKey -> VaultDatabase.openEncrypted(appContext, dbKey) },
+            databaseProvider = { dbKey ->
+                val useRawKeyMode = authStore.load().sqlcipherRawKeyMode
+                VaultDatabase.openEncrypted(appContext, dbKey, useRawKeyMode = useRawKeyMode)
+            },
             databaseDeleter = { VaultDatabase.deleteDatabaseFiles(appContext) },
             payloadCipher = cryptoManager
         )

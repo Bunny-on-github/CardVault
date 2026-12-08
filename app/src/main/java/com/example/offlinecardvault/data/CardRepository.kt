@@ -7,6 +7,7 @@ import com.example.offlinecardvault.security.CardPayloadSerializer
 import com.example.offlinecardvault.security.EncryptedValue
 import com.example.offlinecardvault.security.PayloadCipher
 import com.example.offlinecardvault.security.wipe
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,9 +43,17 @@ class EncryptedCardRepository(
     private val clockMillis: () -> Long = { System.currentTimeMillis() }
 ) : VaultCardRepository {
 
+    private data class CachedDecryptedCard(
+        val createdAtEpochMillis: Long,
+        val iv: ByteArray,
+        val ciphertext: ByteArray,
+        val card: DebitCard
+    )
+
     private val repoScope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private var activeDatabase: VaultDatabase? = null
     private var observeJob: Job? = null
+    private val decryptedCache = ConcurrentHashMap<Long, CachedDecryptedCard>()
     @Volatile
     private var sessionOpen: Boolean = false
 
@@ -142,6 +151,7 @@ class EncryptedCardRepository(
         sessionOpen = false
         observeJob?.cancel()
         observeJob = null
+        decryptedCache.clear()
         _cards.value = emptyList()
         _isLoading.value = false
         activeDatabase?.close()
@@ -238,6 +248,14 @@ class EncryptedCardRepository(
     }
 
     private fun decryptEntityOrNull(entity: CardEntity): DebitCard? {
+        val cached = decryptedCache[entity.id]
+        if (cached != null &&
+            cached.createdAtEpochMillis == entity.createdAtEpochMillis &&
+            cached.iv.contentEquals(entity.iv) &&
+            cached.ciphertext.contentEquals(entity.encryptedPayload)
+        ) {
+            return cached.card
+        }
         return try {
             val aad = CardPayloadSerializer.buildAssociatedData(entity.createdAtEpochMillis)
             val plaintext = payloadCipher.decrypt(
@@ -249,11 +267,19 @@ class EncryptedCardRepository(
                     id = entity.id,
                     createdAtEpochMillis = entity.createdAtEpochMillis,
                     plaintext = plaintext
-                )
+                ).also { decoded ->
+                    decryptedCache[entity.id] = CachedDecryptedCard(
+                        createdAtEpochMillis = entity.createdAtEpochMillis,
+                        iv = entity.iv.copyOf(),
+                        ciphertext = entity.encryptedPayload.copyOf(),
+                        card = decoded
+                    )
+                }
             } finally {
                 plaintext.wipe()
             }
         } catch (_: Exception) {
+            decryptedCache.remove(entity.id)
             null
         }
     }

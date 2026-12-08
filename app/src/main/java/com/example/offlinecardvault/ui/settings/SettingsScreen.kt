@@ -304,6 +304,33 @@ fun SettingsScreen(
                         )
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tactile Sound Effects",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Subtle card slide, lift, and tap audio cues",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = uiState.soundEffectsEnabled,
+                            onCheckedChange = viewModel::setSoundEffectsEnabled,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = TextPrimary,
+                                checkedTrackColor = BlueAccent
+                            )
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Background Timeout",

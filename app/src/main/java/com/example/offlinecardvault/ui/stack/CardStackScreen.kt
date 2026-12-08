@@ -1,16 +1,10 @@
 package com.example.offlinecardvault.ui.stack
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,7 +15,6 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -31,8 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,10 +44,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,9 +62,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -83,10 +74,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.example.offlinecardvault.audio.NoOpSoundEffectsPlayer
+import com.example.offlinecardvault.audio.SoundEffectsPlayer
 import com.example.offlinecardvault.domain.model.CardNetwork
 import com.example.offlinecardvault.domain.model.DebitCard
 import com.example.offlinecardvault.ui.common.VaultIcons
@@ -103,16 +95,23 @@ import com.example.offlinecardvault.ui.theme.TextPrimary
 import com.example.offlinecardvault.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CardStackScreen(
     viewModel: CardStackViewModel,
+    soundEffects: SoundEffectsPlayer = NoOpSoundEffectsPlayer,
     onCardSelected: (Long) -> Unit,
     onAddCardClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+
+    BackHandler(enabled = uiState.isExpanded) {
+        soundEffects.playStackSettle()
+        viewModel.collapseSelector()
+    }
 
     Scaffold(
         containerColor = NavyDeep,
@@ -191,94 +190,146 @@ fun CardStackScreen(
                 }
 
                 else -> {
-                    AnimatedContent(
-                        targetState = uiState.isExpanded,
-                        transitionSpec = {
-                            if (targetState) {
-                                (fadeIn(tween(220)) + slideInVertically(tween(260)) { -it / 6 }) togetherWith
-                                    (fadeOut(tween(180)) + slideOutVertically(tween(220)) { it / 8 })
-                            } else {
-                                (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 6 }) togetherWith
-                                    (fadeOut(tween(180)) + slideOutVertically(tween(220)) { -it / 8 })
-                            }
-                        },
-                        label = "CardStackExpandTransition"
-                    ) { expanded ->
-                        if (expanded) {
-                            ExpandedCardSelector(
-                                uiState = uiState,
-                                onSelectCard = { realIdx -> viewModel.selectCardAndCollapse(realIdx) },
-                                onCollapse = { viewModel.collapseSelector() }
-                            )
-                        } else {
-                            CircularVerticalCardStack(
-                                uiState = uiState,
-                                onAdvanceCircular = { viewModel.advanceCircular() },
-                                onExpandSelector = { viewModel.expandSelector() },
-                                onSelectCardIndex = { realIdx -> viewModel.setActiveIndex(realIdx) },
-                                onActiveCardTap = onCardSelected
-                            )
-                        }
-                    }
+                    LiftedWalletCardDeck(
+                        uiState = uiState,
+                        soundEffects = soundEffects,
+                        onAdvanceCircular = { viewModel.advanceCircular() },
+                        onLiftDeck = { viewModel.expandSelector() },
+                        onLowerDeck = { viewModel.collapseSelector() },
+                        onSelectCardAndLower = { realIdx -> viewModel.selectCardAndCollapse(realIdx) },
+                        onSelectCardIndex = { realIdx -> viewModel.setActiveIndex(realIdx) },
+                        onActiveCardTap = onCardSelected
+                    )
                 }
             }
         }
     }
 }
 
-private enum class DragAxis { NONE, HORIZONTAL, VERTICAL }
+private enum class DeckDragAxis { NONE, HORIZONTAL, VERTICAL }
 
 /**
- * Normal Card View with vertically stacked cards and circular horizontal swipe navigation:
- * - Swiping left OR right moves the active card to the back of the circular queue and advances
- *   to the next card (wrapping from the last card back to the first).
- * - Swiping down smoothly expands the card selector.
+ * Unified GPU-accelerated overlapping card deck with zero-recomposition swipe and lift physics:
+ *
+ * - Normal resting view (`isExpanded == false`):
+ *   - Swipe left or right → circularly moves the active card to the back of the queue.
+ *   - Swipe up → smoothly lifts and fans out the cards in place.
+ *   - Tap front card → opens Card Details.
+ * - Lifted view (`isExpanded == true`):
+ *   - Scroll up or down → glides smoothly between all lifted cards.
+ *   - Tap any lifted card → brings it to front focus and settles the deck back down.
+ *   - Pull down past the front card (or swipe down on the top handle) → lowers the deck.
  */
 @Composable
-private fun CircularVerticalCardStack(
+private fun LiftedWalletCardDeck(
     uiState: CardStackUiState,
+    soundEffects: SoundEffectsPlayer,
     onAdvanceCircular: () -> Unit,
-    onExpandSelector: () -> Unit,
+    onLiftDeck: () -> Unit,
+    onLowerDeck: () -> Unit,
+    onSelectCardAndLower: (Int) -> Unit,
     onSelectCardIndex: (Int) -> Unit,
     onActiveCardTap: (Long) -> Unit
 ) {
     val cards = uiState.cards
     val activeIndex = uiState.activeIndex
+    val isLifted = uiState.isExpanded
+
     val scope = rememberCoroutineScope()
+    val liftProgress = remember { Animatable(0f) }
+    val scrollPosition = remember { Animatable(0f) }
     val dragOffsetX = remember { Animatable(0f) }
-    val dragOffsetY = remember { Animatable(0f) }
-    var isDragging by remember { mutableStateOf(false) }
+    val liftGesturePull = remember { Animatable(0f) }
+    var isHorizontalDragging by remember { mutableStateOf(false) }
+
     var deckWidthPx by remember { mutableFloatStateOf(900f) }
     val density = LocalDensity.current
     val touchSlop = LocalViewConfiguration.current.touchSlop
-    val expandThresholdPx = with(density) { 68.dp.toPx() }
+    val restPeekStepPx = with(density) { 42.dp.toPx() }
+    val liftedPeekStepPx = with(density) { 78.dp.toPx() }
+    val liftedScrollStepPx = with(density) { 108.dp.toPx() }
+    val liftThresholdPx = with(density) { 54.dp.toPx() }
 
-    // Render up to 4 cards in circular queue order (0 = active front card, 1..3 = stacked behind).
-    val visibleQueueCount = minOf(4, cards.size)
+    LaunchedEffect(isLifted) {
+        if (isLifted) {
+            liftProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        } else {
+            launch {
+                scrollPosition.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.85f,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                )
+            }
+            liftProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = 0.82f,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+        }
+    }
+
+    // Recompose only when the discrete focused queue index changes while scrolling lifted cards.
+    val focusedQueueCenter by remember(cards.size) {
+        derivedStateOf {
+            if (!isLifted) 0
+            else scrollPosition.value.roundToInt().coerceIn(0, (cards.size - 1).coerceAtLeast(0))
+        }
+    }
+
+    var lastTickCenter by remember { mutableIntStateOf(0) }
+    LaunchedEffect(focusedQueueCenter, isLifted) {
+        if (isLifted && focusedQueueCenter != lastTickCenter) {
+            soundEffects.playCardTap()
+        }
+        lastTickCenter = focusedQueueCenter
+    }
+
+    // Windowed rendering around current scroll center so at most 6 cards are composed at once.
+    val visibleOffsets = remember(cards.size, focusedQueueCenter, isLifted) {
+        if (!isLifted) {
+            val count = minOf(4, cards.size)
+            (0 until count).toList()
+        } else {
+            val start = (focusedQueueCenter - 1).coerceAtLeast(0)
+            val end = (focusedQueueCenter + 4).coerceAtMost(cards.lastIndex)
+            (start..end).toList()
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 22.dp)
-            .pointerInput(cards.size, activeIndex) {
+            .pointerInput(cards.size, activeIndex, isLifted) {
                 val velocityTracker = VelocityTracker()
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     velocityTracker.resetTracking()
                     velocityTracker.addPosition(down.uptimeMillis, down.position)
 
-                    var axis = DragAxis.NONE
+                    var axis = DeckDragAxis.NONE
                     var totalDx = 0f
                     var totalDy = 0f
+                    var lowerPullDy = 0f
 
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
-                            // Gesture ended
                             val velocity = velocityTracker.calculateVelocity()
-                            when (axis) {
-                                DragAxis.HORIZONTAL -> {
+                            when {
+                                !isLifted && axis == DeckDragAxis.HORIZONTAL -> {
                                     val offsetX = dragOffsetX.value
                                     val threshold = deckWidthPx * 0.22f
                                     val shouldAdvance = cards.size > 1 &&
@@ -286,14 +337,16 @@ private fun CircularVerticalCardStack(
 
                                     scope.launch {
                                         if (shouldAdvance) {
-                                            val exitTarget = if (offsetX < 0f || (offsetX == 0f && velocity.x < 0f)) {
-                                                -deckWidthPx * 1.15f
-                                            } else {
-                                                deckWidthPx * 1.15f
-                                            }
+                                            soundEffects.playCardSwipe()
+                                            val exitTarget =
+                                                if (offsetX < 0f || (offsetX == 0f && velocity.x < 0f)) {
+                                                    -deckWidthPx * 1.15f
+                                                } else {
+                                                    deckWidthPx * 1.15f
+                                                }
                                             dragOffsetX.animateTo(
                                                 targetValue = exitTarget,
-                                                animationSpec = tween(durationMillis = 170)
+                                                animationSpec = tween(durationMillis = 165)
                                             )
                                             onAdvanceCircular()
                                             dragOffsetX.snapTo(0f)
@@ -306,32 +359,58 @@ private fun CircularVerticalCardStack(
                                                 )
                                             )
                                         }
-                                        isDragging = false
+                                        isHorizontalDragging = false
                                     }
                                 }
 
-                                DragAxis.VERTICAL -> {
-                                    val offsetY = dragOffsetY.value
-                                    val shouldExpand = offsetY > expandThresholdPx || velocity.y > 550f
+                                !isLifted && axis == DeckDragAxis.VERTICAL -> {
+                                    val pulledUp = liftGesturePull.value
+                                    val shouldLift = pulledUp > liftThresholdPx || velocity.y < -520f
                                     scope.launch {
-                                        if (shouldExpand) {
-                                            dragOffsetY.snapTo(0f)
-                                            onExpandSelector()
+                                        if (shouldLift) {
+                                            soundEffects.playStackLift()
+                                            liftGesturePull.snapTo(0f)
+                                            onLiftDeck()
                                         } else {
-                                            dragOffsetY.animateTo(
+                                            liftGesturePull.animateTo(
                                                 targetValue = 0f,
+                                                animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                isLifted && axis == DeckDragAxis.VERTICAL -> {
+                                    val maxScroll = (cards.size - 1).coerceAtLeast(0).toFloat()
+                                    val shouldLower =
+                                        (scrollPosition.value <= 0.15f &&
+                                            (lowerPullDy > liftThresholdPx || velocity.y > 650f))
+                                    scope.launch {
+                                        if (shouldLower) {
+                                            soundEffects.playStackSettle()
+                                            liftGesturePull.snapTo(0f)
+                                            onLowerDeck()
+                                        } else {
+                                            liftGesturePull.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                            // Momentum-assisted snap to nearest lifted card
+                                            val projected = scrollPosition.value - (velocity.y / liftedScrollStepPx) * 0.18f
+                                            val targetIndex = projected.roundToInt()
+                                                .coerceIn(0, (cards.size - 1).coerceAtLeast(0))
+                                                .toFloat()
+                                                .coerceIn(0f, maxScroll)
+                                            scrollPosition.animateTo(
+                                                targetValue = targetIndex,
                                                 animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                                    dampingRatio = 0.84f,
                                                     stiffness = Spring.StiffnessMedium
                                                 )
                                             )
                                         }
-                                        isDragging = false
                                     }
                                 }
 
-                                DragAxis.NONE -> {
-                                    isDragging = false
+                                else -> {
+                                    isHorizontalDragging = false
                                 }
                             }
                             break
@@ -343,32 +422,51 @@ private fun CircularVerticalCardStack(
                             totalDx += delta.x
                             totalDy += delta.y
 
-                            if (axis == DragAxis.NONE) {
+                            if (axis == DeckDragAxis.NONE) {
                                 if (abs(totalDx) > touchSlop || abs(totalDy) > touchSlop) {
-                                    axis = if (abs(totalDx) >= abs(totalDy)) {
-                                        DragAxis.HORIZONTAL
+                                    axis = if (!isLifted && abs(totalDx) >= abs(totalDy)) {
+                                        isHorizontalDragging = true
+                                        DeckDragAxis.HORIZONTAL
                                     } else {
-                                        DragAxis.VERTICAL
+                                        DeckDragAxis.VERTICAL
                                     }
-                                    isDragging = true
                                 }
                             }
 
-                            when (axis) {
-                                DragAxis.HORIZONTAL -> {
+                            when {
+                                !isLifted && axis == DeckDragAxis.HORIZONTAL -> {
                                     change.consume()
                                     val rawX = dragOffsetX.value + delta.x
                                     val dampedX = if (cards.size <= 1) rawX * 0.25f else rawX
                                     scope.launch { dragOffsetX.snapTo(dampedX) }
                                 }
 
-                                DragAxis.VERTICAL -> {
+                                !isLifted && axis == DeckDragAxis.VERTICAL -> {
                                     change.consume()
-                                    val rawY = (dragOffsetY.value + delta.y).coerceAtLeast(0f)
-                                    scope.launch { dragOffsetY.snapTo(rawY * 0.65f) }
+                                    // Swipe UP (<0 delta.y) lifts the cards visually
+                                    val nextPull = (liftGesturePull.value - delta.y).coerceAtLeast(0f)
+                                    scope.launch { liftGesturePull.snapTo(nextPull * 0.85f) }
                                 }
 
-                                DragAxis.NONE -> Unit
+                                isLifted && axis == DeckDragAxis.VERTICAL -> {
+                                    change.consume()
+                                    val maxScroll = (cards.size - 1).coerceAtLeast(0).toFloat()
+                                    val nextScroll = scrollPosition.value - (delta.y / liftedScrollStepPx)
+                                    if (nextScroll < 0f && delta.y > 0f) {
+                                        lowerPullDy += delta.y
+                                        scope.launch {
+                                            scrollPosition.snapTo(0f)
+                                            liftGesturePull.snapTo((-lowerPullDy * 0.5f).coerceAtMost(0f))
+                                        }
+                                    } else {
+                                        lowerPullDy = 0f
+                                        val clamped = nextScroll.coerceIn(0f, maxScroll)
+                                        scope.launch {
+                                            liftGesturePull.snapTo(0f)
+                                            scrollPosition.snapTo(clamped)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -377,77 +475,151 @@ private fun CircularVerticalCardStack(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        // Subtle handle visible when lifted so users can also swipe down from top to lower anytime
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(380.dp)
-                .onSizeChanged { deckWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .height(34.dp)
+                .pointerInput(isLifted) {
+                    if (!isLifted) return@pointerInput
+                    var downDelta = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { downDelta = 0f },
+                        onVerticalDrag = { change, dragAmount ->
+                            change.consume()
+                            downDelta += dragAmount
+                        },
+                        onDragEnd = {
+                            if (downDelta > 36f) {
+                                soundEffects.playStackSettle()
+                                onLowerDeck()
+                            }
+                        }
+                    )
+                }
                 .graphicsLayer {
-                    translationY = dragOffsetY.value * 0.55f
+                    alpha = liftProgress.value
                 },
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = CharcoalElevated.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, CharcoalBorder),
+                modifier = Modifier.clickable(enabled = isLifted) {
+                    soundEffects.playStackSettle()
+                    onLowerDeck()
+                }
+            ) {
+                Text(
+                    text = "Lifted · Scroll cards · Tap to select",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(420.dp)
+                .onSizeChanged { deckWidthPx = it.width.toFloat().coerceAtLeast(1f) },
             contentAlignment = Alignment.BottomCenter
         ) {
-            val currentDragX = dragOffsetX.value
-            val swipeProgress = (abs(currentDragX) / (deckWidthPx * 0.62f)).coerceIn(0f, 1f)
-            val expandPullProgress = (dragOffsetY.value / expandThresholdPx).coerceIn(0f, 1f)
-            val verticalPeekStepPx = with(density) { 46.dp.toPx() }
-
-            // Draw back-to-front (largest queueOffset first, 0 last on top)
-            for (queueOffset in (visibleQueueCount - 1) downTo 0) {
+            // Draw back-to-front so front card sits cleanly on top
+            for (i in visibleOffsets.indices.reversed()) {
+                val queueOffset = visibleOffsets[i]
                 val card = uiState.cardAtQueueOffset(queueOffset) ?: continue
                 val realIndex = uiState.realIndexAtQueueOffset(queueOffset)
 
                 key(card.id) {
-                    val translationX: Float
-                    val translationY: Float
-                    val scale: Float
-                    val alpha: Float
-                    val rotationZ: Float
-                    val zIndex: Float
-
-                    if (queueOffset == 0) {
-                        translationX = currentDragX
-                        translationY = 0f
-                        scale = 1f - 0.03f * swipeProgress
-                        alpha = (1f - 0.28f * swipeProgress).coerceIn(0.6f, 1f)
-                        rotationZ = (currentDragX / deckWidthPx) * 8f
-                        zIndex = 10f
-                    } else {
-                        // Cards behind rise smoothly forward during either horizontal swipe or downward expand pull
-                        val effectiveOffset = (queueOffset - swipeProgress).coerceAtLeast(0f)
-                        val pullFanOut = 1f + 0.35f * expandPullProgress
-                        translationX = 0f
-                        translationY = -verticalPeekStepPx * effectiveOffset * pullFanOut
-                        scale = (1f - 0.045f * effectiveOffset).coerceAtLeast(0.84f)
-                        alpha = (1f - 0.14f * effectiveOffset).coerceIn(0.45f, 1f)
-                        rotationZ = 0f
-                        zIndex = 10f - queueOffset
-                    }
-
-                    val showActiveSummary = queueOffset == 0 && !isDragging &&
-                        abs(currentDragX) < 12f && dragOffsetY.value < 12f
-
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 12.dp)
-                            .zIndex(zIndex)
+                            .padding(bottom = 16.dp)
+                            .zIndex(20f - queueOffset)
                             .graphicsLayer {
-                                this.translationX = translationX
-                                this.translationY = translationY
-                                this.scaleX = scale
-                                this.scaleY = scale
-                                this.alpha = alpha
-                                this.rotationZ = rotationZ
+                                val swipeX = dragOffsetX.value
+                                val swipeProgress = (abs(swipeX) / (deckWidthPx * 0.62f)).coerceIn(0f, 1f)
+                                val pullPreview = (liftGesturePull.value / liftThresholdPx).coerceIn(0f, 0.45f)
+                                val lift = (liftProgress.value + if (liftGesturePull.value > 0f) pullPreview else 0f)
+                                    .coerceIn(0f, 1.15f)
+                                val lowerBounce = if (liftGesturePull.value < 0f) -liftGesturePull.value else 0f
+
+                                val rel = queueOffset - scrollPosition.value
+                                val restStep = restPeekStepPx
+                                val liftedStep = liftedPeekStepPx
+                                val currentStep = restStep + (liftedStep - restStep) * lift
+                                val baseLiftOffset = (-22.dp.toPx()) * lift + lowerBounce * 0.6f
+
+                                when {
+                                    rel < 0f -> {
+                                        // Scrolled past front while browsing lifted deck: slides gently downward & fades
+                                        translationX = 0f
+                                        translationY = baseLiftOffset + (-rel * 135.dp.toPx())
+                                        val s = (1f + 0.03f * lift + rel * 0.04f).coerceIn(0.88f, 1.04f)
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = (1f + rel * 1.15f).coerceIn(0f, 1f)
+                                        rotationX = 4f * lift
+                                        rotationZ = 0f
+                                    }
+
+                                    queueOffset == 0 && lift < 0.08f -> {
+                                        // Normal resting front card with horizontal swipe transform
+                                        translationX = swipeX
+                                        translationY = baseLiftOffset
+                                        val s = 1f - 0.03f * swipeProgress
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = (1f - 0.28f * swipeProgress).coerceIn(0.6f, 1f)
+                                        rotationX = 0f
+                                        rotationZ = (swipeX / deckWidthPx) * 8f
+                                    }
+
+                                    else -> {
+                                        // Active lifted/stacked card + behind cards
+                                        val effectiveRel = if (lift < 0.08f) {
+                                            (rel - swipeProgress).coerceAtLeast(0f)
+                                        } else {
+                                            rel
+                                        }
+                                        translationX = 0f
+                                        translationY = baseLiftOffset - (currentStep * effectiveRel)
+                                        val scaleDecay = 0.045f - 0.015f * lift.coerceIn(0f, 1f)
+                                        val s = (1f + 0.02f * lift - scaleDecay * effectiveRel).coerceAtLeast(0.82f)
+                                        scaleX = s
+                                        scaleY = s
+                                        val alphaDecay = 0.14f - 0.05f * lift.coerceIn(0f, 1f)
+                                        alpha = (1f - alphaDecay * effectiveRel).coerceIn(0.45f, 1f)
+                                        rotationX = (4.5f * lift).coerceIn(0f, 6f)
+                                        rotationZ = 0f
+                                    }
+                                }
                             }
                     ) {
                         WalletStackCardFace(
                             card = card,
-                            showActiveSummary = showActiveSummary,
+                            showSummaryContent = queueOffset == 0 && !isLifted,
+                            summaryAlphaProvider = {
+                                if (queueOffset != 0 || isHorizontalDragging) {
+                                    0f
+                                } else {
+                                    val dragFade = (1f - abs(dragOffsetX.value) / 80f).coerceIn(0f, 1f)
+                                    val liftFade = (1f - liftProgress.value * 3.2f).coerceIn(0f, 1f)
+                                    dragFade * liftFade
+                                }
+                            },
                             onClick = {
-                                if (queueOffset == 0 && !isDragging) {
+                                if (isLifted) {
+                                    soundEffects.playStackSettle()
+                                    onSelectCardAndLower(realIndex)
+                                } else if (queueOffset == 0 && !isHorizontalDragging) {
+                                    soundEffects.playCardTap()
                                     onActiveCardTap(card.id)
-                                } else if (queueOffset > 0 && !isDragging) {
+                                } else if (queueOffset > 0 && !isHorizontalDragging) {
+                                    soundEffects.playCardTap()
                                     onSelectCardIndex(realIndex)
                                 }
                             }
@@ -457,30 +629,51 @@ private fun CircularVerticalCardStack(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // Circular position indicators
+        // Circular position dots indicator
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             cards.forEachIndexed { idx, _ ->
-                val isSelected = idx == activeIndex
+                val displayActiveRealIdx = if (isLifted) {
+                    uiState.realIndexAtQueueOffset(focusedQueueCenter)
+                } else {
+                    activeIndex
+                }
+                val isSelected = idx == displayActiveRealIdx
                 Box(
                     modifier = Modifier
                         .height(6.dp)
                         .width(if (isSelected) 22.dp else 6.dp)
                         .clip(CircleShape)
                         .background(if (isSelected) BlueAccentSoft else CharcoalBorder)
-                        .clickable { onSelectCardIndex(idx) }
+                        .clickable {
+                            soundEffects.playCardTap()
+                            if (isLifted) {
+                                onSelectCardAndLower(idx)
+                            } else {
+                                onSelectCardIndex(idx)
+                            }
+                        }
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        val displayIndex = if (isLifted) {
+            uiState.realIndexAtQueueOffset(focusedQueueCenter)
+        } else {
+            activeIndex
+        }
         Text(
-            text = "${activeIndex + 1} of ${cards.size} · Swipe left/right for next · Swipe down for all",
+            text = if (isLifted) {
+                "${displayIndex + 1} of ${cards.size} · Scroll up/down · Tap card to bring forward"
+            } else {
+                "${displayIndex + 1} of ${cards.size} · Swipe left/right for next · Swipe up to lift"
+            },
             style = MaterialTheme.typography.labelMedium,
             color = TextMuted,
             textAlign = TextAlign.Center
@@ -489,224 +682,17 @@ private fun CircularVerticalCardStack(
 }
 
 /**
- * Expanded vertically scrollable selector displaying all cards in compact stacked form.
- * Each card shows ONLY card brand/network and cardholder's first name.
- * Swiping up collapses back to the normal card stack.
- */
-@Composable
-private fun ExpandedCardSelector(
-    uiState: CardStackUiState,
-    onSelectCard: (Int) -> Unit,
-    onCollapse: () -> Unit
-) {
-    val cards = uiState.cards
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val collapseDragY = remember { Animatable(0f) }
-    val density = LocalDensity.current
-    val collapseThresholdPx = with(density) { 56.dp.toPx() }
-
-    val nestedScrollConnection = remember(listState, collapseThresholdPx) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                // If user pulls back down while partially pulled up to collapse, consume back to 0 first.
-                if (source == NestedScrollSource.UserInput && available.y > 0f && collapseDragY.value < 0f) {
-                    val next = (collapseDragY.value + available.y).coerceAtMost(0f)
-                    val consumedY = next - collapseDragY.value
-                    scope.launch { collapseDragY.snapTo(next) }
-                    return Offset(0f, consumedY)
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (source == NestedScrollSource.UserInput && available.y < 0f && !listState.canScrollForward) {
-                    val next = (collapseDragY.value + available.y * 0.7f).coerceAtMost(0f)
-                    scope.launch { collapseDragY.snapTo(next) }
-                    return Offset(0f, available.y)
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                val pulledUp = collapseDragY.value
-                if (pulledUp < -collapseThresholdPx ||
-                    (!listState.canScrollForward && available.y < -700f)
-                ) {
-                    collapseDragY.snapTo(0f)
-                    onCollapse()
-                } else if (pulledUp < 0f) {
-                    collapseDragY.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(stiffness = Spring.StiffnessMedium)
-                    )
-                }
-                return Velocity.Zero
-            }
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 20.dp)
-            .graphicsLayer {
-                translationY = collapseDragY.value * 0.5f
-            }
-    ) {
-        // Dedicated swipe-up header handle so users can collapse from anywhere regardless of list length
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .pointerInput(Unit) {
-                    var dragUp = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { dragUp = 0f },
-                        onVerticalDrag = { change, dragAmount ->
-                            change.consume()
-                            dragUp = (dragUp + dragAmount).coerceAtMost(0f)
-                            scope.launch { collapseDragY.snapTo(dragUp * 0.7f) }
-                        },
-                        onDragEnd = {
-                            scope.launch {
-                                if (collapseDragY.value < -collapseThresholdPx * 0.65f) {
-                                    collapseDragY.snapTo(0f)
-                                    onCollapse()
-                                } else {
-                                    collapseDragY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch {
-                                collapseDragY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
-                            }
-                        }
-                    )
-                }
-                .padding(top = 6.dp, bottom = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(42.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(CharcoalBorder)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "All Cards (${cards.size}) · Tap to select · Swipe up to collapse",
-                style = MaterialTheme.typography.labelMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center
-            )
-        }
-
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .nestedScroll(nestedScrollConnection),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(
-                count = cards.size,
-                key = { queueOffset -> uiState.cardAtQueueOffset(queueOffset)!!.id }
-            ) { queueOffset ->
-                val card = uiState.cardAtQueueOffset(queueOffset) ?: return@items
-                val realIndex = uiState.realIndexAtQueueOffset(queueOffset)
-                CompactSelectorCardItem(
-                    card = card,
-                    isActive = queueOffset == 0,
-                    onClick = { onSelectCard(realIndex) }
-                )
-            }
-        }
-    }
-}
-
-/**
- * Compact selector item displaying ONLY card brand/network and cardholder's first name.
- */
-@Composable
-private fun CompactSelectorCardItem(
-    card: DebitCard,
-    isActive: Boolean,
-    onClick: () -> Unit
-) {
-    val gradient = remember(card.cardNetwork) { cardGradientForNetwork(card.cardNetwork) }
-    val firstName = remember(card.cardholderName) { firstNameOnly(card.cardholderName) }
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(82.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .semantics {
-                contentDescription = "Select ${card.cardNetwork.displayName} card for $firstName"
-            },
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(
-            width = if (isActive) 1.5.dp else 1.dp,
-            color = if (isActive) BlueAccentSoft else CharcoalBorder
-        ),
-        shadowElevation = if (isActive) 8.dp else 3.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(gradient)
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = card.cardNetwork.displayName.uppercase(),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    letterSpacing = 1.4.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = BlueAccentSoft,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Text(
-                text = firstName.uppercase(),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    letterSpacing = 1.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-internal fun firstNameOnly(fullName: String): String =
-    fullName.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
-
-/**
- * Normal-view card face inside the vertical stack.
+ * Unified GPU-friendly card face used across both resting and lifted states without relayouts.
  *
- * - Stacked / dragging cards show ONLY network brand and cardholder name (fast, uncluttered).
- * - Settled front card smoothly shows quick-reference summary: network brand, bank name,
- *   masked last 4 digits, expiry, and cardholder name.
+ * - Top row always displays Card Network Brand & Cardholder Name.
+ * - Bottom summary (Bank Name, Masked Last 4, Expiry) fades purely inside `graphicsLayer`
+ *   when settled in normal view, avoiding recompositions and layout thrashing during swipes/lifts.
  */
 @Composable
 fun WalletStackCardFace(
     card: DebitCard,
-    showActiveSummary: Boolean,
+    showSummaryContent: Boolean = true,
+    summaryAlphaProvider: () -> Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -727,7 +713,7 @@ fun WalletStackCardFace(
             },
         shape = RoundedCornerShape(22.dp),
         border = BorderStroke(1.dp, BlueAccentSoft.copy(alpha = 0.24f)),
-        shadowElevation = 14.dp
+        shadowElevation = 12.dp
     ) {
         Box(
             modifier = Modifier
@@ -753,17 +739,14 @@ fun WalletStackCardFace(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    AnimatedVisibility(
-                        visible = showActiveSummary,
-                        enter = fadeIn(tween(150)),
-                        exit = fadeOut(tween(80))
-                    ) {
+                    if (showSummaryContent) {
                         Text(
                             text = card.bankName,
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.graphicsLayer { alpha = summaryAlphaProvider() }
                         )
                     }
                 }
@@ -780,16 +763,12 @@ fun WalletStackCardFace(
                 )
             }
 
-            AnimatedVisibility(
-                visible = showActiveSummary,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(80)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomStart)
-            ) {
+            if (showSummaryContent) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomStart)
+                        .graphicsLayer { alpha = summaryAlphaProvider() },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Bottom
                 ) {

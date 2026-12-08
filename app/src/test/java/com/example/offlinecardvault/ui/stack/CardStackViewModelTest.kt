@@ -122,11 +122,4 @@ class CardStackViewModelTest {
         assertEquals(sample[1].id, state.cardAtQueueOffset(3)?.id)
         assertEquals(4, repo.cards.value.size)
     }
-
-    @Test
-    fun `firstNameOnly extracts only cardholder first name`() {
-        assertEquals("Avery", firstNameOnly("Avery Vance"))
-        assertEquals("Sloane", firstNameOnly("  Sloane   Lin "))
-        assertEquals("", firstNameOnly("  "))
-    }
 }

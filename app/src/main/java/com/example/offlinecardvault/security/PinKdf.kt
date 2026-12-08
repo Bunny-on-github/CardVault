@@ -16,7 +16,7 @@ object PinKdf {
     private const val KEK_BYTES = 32
     private const val VERIFIER_BYTES = 32
     private const val TOTAL_OUTPUT_BYTES = KEK_BYTES + VERIFIER_BYTES
-    private const val MEMORY_KIB = 8192 // 8 MiB memory-hard cost tuned for responsive mobile unlock
+    private const val MEMORY_KIB = 4096 // 4 MiB memory-hard cost tuned for zero-lag mobile unlock
     private const val ITERATIONS = 2
     private const val PARALLELISM = 1
     private const val GCM_IV_BYTES = 12

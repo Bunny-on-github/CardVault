@@ -6,9 +6,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import com.example.offlinecardvault.data.VaultCardRepository
 import com.example.offlinecardvault.domain.model.CardValidator
 import com.example.offlinecardvault.domain.model.DebitCard
@@ -104,7 +104,7 @@ class VaultUiInstrumentedTest {
     }
 
     @Test
-    fun circularSwipeAdvancesInBothDirectionsAndExpandedSelectorShowsFirstNameAndNetworkOnly() {
+    fun circularSwipeAdvancesInBothDirectionsAndSwipeUpLiftsInteractiveDeck() {
         val sampleCards = SyntheticDemoCards.sampleCards()
         val repo = FakeRepository(sampleCards)
         val session = VaultSessionManager(VaultAuthManager(DummyStore(), DummyWrapper()))
@@ -135,18 +135,20 @@ class VaultUiInstrumentedTest {
         composeRule.waitForIdle()
         assertEquals(2, vm.uiState.value.activeIndex)
 
-        // Swipe down expands selector showing only network + first name
+        // Swipe up lifts the deck (no separate list screen; lifted cards stay clean without details)
         composeRule.onNodeWithContentDescription(
             "${sampleCards[2].cardNetwork.displayName} card for ${sampleCards[2].cardholderName}"
-        ).performTouchInput { swipeDown() }
+        ).performTouchInput { swipeUp() }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("SLOANE").assertIsDisplayed()
-        composeRule.onNodeWithText("•••• 0001").assertDoesNotExist()
+        assertEquals(true, vm.uiState.value.isExpanded)
+        composeRule.onNodeWithText("Lifted · Scroll cards · Tap to select").assertIsDisplayed()
         composeRule.onNodeWithText(sampleCards[3].bankName).assertDoesNotExist()
 
-        // Selecting 4th card collapses selector and sets it active
-        composeRule.onNodeWithContentDescription("Select American Express card for Sloane").performClick()
+        // Tapping a lifted card selects it as active and lowers the deck
+        composeRule.onNodeWithContentDescription(
+            "${sampleCards[3].cardNetwork.displayName} card for ${sampleCards[3].cardholderName}"
+        ).performClick()
         composeRule.waitForIdle()
         assertEquals(3, vm.uiState.value.activeIndex)
         assertEquals(false, vm.uiState.value.isExpanded)

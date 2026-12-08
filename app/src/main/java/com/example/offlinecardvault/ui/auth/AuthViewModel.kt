@@ -2,6 +2,8 @@ package com.example.offlinecardvault.ui.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.offlinecardvault.audio.NoOpSoundEffectsPlayer
+import com.example.offlinecardvault.audio.SoundEffectsPlayer
 import com.example.offlinecardvault.data.EncryptedCardRepository
 import com.example.offlinecardvault.security.BiometricPrepResult
 import com.example.offlinecardvault.security.PinUnlockResult
@@ -43,7 +45,8 @@ class AuthViewModel(
     private val authManager: VaultAuthManager,
     private val sessionManager: VaultSessionManager,
     private val repository: EncryptedCardRepository,
-    private val isBiometricHardwareReady: () -> Boolean
+    private val isBiometricHardwareReady: () -> Boolean,
+    private val soundEffects: SoundEffectsPlayer = NoOpSoundEffectsPlayer
 ) : ViewModel() {
 
     private var firstPinChars: CharArray? = null
@@ -268,6 +271,7 @@ class AuthViewModel(
                     try {
                         repository.openForSessionAndWarm(result.vaultDbKey)
                         sessionManager.unlockWithKey(result.vaultDbKey)
+                        soundEffects.playVaultUnlock()
                         _uiState.update { it.copy(isBusy = false, errorMessage = null) }
                     } catch (_: Exception) {
                         result.vaultDbKey.wipe()
@@ -345,6 +349,7 @@ class AuthViewModel(
                 if (dbKey != null) {
                     repository.openForSessionAndWarm(dbKey)
                     sessionManager.unlockWithKey(dbKey)
+                    soundEffects.playVaultUnlock()
                     _uiState.update { it.copy(isBusy = false, errorMessage = null) }
                 } else {
                     authManager.disableBiometricUnlock()

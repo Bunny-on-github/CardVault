@@ -2,6 +2,8 @@ package com.example.offlinecardvault.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.offlinecardvault.audio.NoOpSoundEffectsPlayer
+import com.example.offlinecardvault.audio.SoundEffectsPlayer
 import com.example.offlinecardvault.data.EncryptedCardRepository
 import com.example.offlinecardvault.security.ChangePinResult
 import com.example.offlinecardvault.security.HardwareKeyWrapper
@@ -22,6 +24,7 @@ data class SettingsUiState(
     val biometricEnabled: Boolean = false,
     val autoLockTimeoutMillis: Long = 0L,
     val lockOnScreenOff: Boolean = true,
+    val soundEffectsEnabled: Boolean = true,
     val isHardwareBacked: Boolean = false,
     val statusMessage: String? = null,
     val showChangePinDialog: Boolean = false,
@@ -35,7 +38,8 @@ class SettingsViewModel(
     private val sessionManager: VaultSessionManager,
     private val repository: EncryptedCardRepository,
     private val hardwareKeyWrapper: HardwareKeyWrapper,
-    private val isBiometricHardwareReady: () -> Boolean
+    private val isBiometricHardwareReady: () -> Boolean,
+    private val soundEffects: SoundEffectsPlayer = NoOpSoundEffectsPlayer
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(loadState())
@@ -48,6 +52,7 @@ class SettingsViewModel(
             biometricEnabled = authManager.isBiometricEnabled(),
             autoLockTimeoutMillis = meta.autoLockTimeoutMillis,
             lockOnScreenOff = meta.lockOnScreenOff,
+            soundEffectsEnabled = meta.soundEffectsEnabled,
             isHardwareBacked = hardwareKeyWrapper.isCardKeyHardwareBacked()
         )
     }
@@ -106,6 +111,15 @@ class SettingsViewModel(
         val current = _uiState.value
         authManager.updateSecurityPreferences(current.autoLockTimeoutMillis, enabled)
         _uiState.update { it.copy(lockOnScreenOff = enabled) }
+    }
+
+    fun setSoundEffectsEnabled(enabled: Boolean) {
+        authManager.updateSoundPreference(enabled)
+        soundEffects.setEnabled(enabled)
+        if (enabled) {
+            soundEffects.playCardTap()
+        }
+        _uiState.update { it.copy(soundEffectsEnabled = enabled) }
     }
 
     fun openChangePinDialog() {

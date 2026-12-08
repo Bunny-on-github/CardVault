@@ -16,7 +16,9 @@ data class AuthMetadata(
     val failedAttempts: Int = 0,
     val lockoutUntilEpochMillis: Long = 0L,
     val autoLockTimeoutMillis: Long = 0L,
-    val lockOnScreenOff: Boolean = true
+    val lockOnScreenOff: Boolean = true,
+    val soundEffectsEnabled: Boolean = true,
+    val sqlcipherRawKeyMode: Boolean = false
 )
 
 interface AuthMetadataStore {
@@ -44,7 +46,9 @@ class SharedPreferencesAuthStore(context: Context) : AuthMetadataStore {
         failedAttempts = prefs.getInt(KEY_FAILED_ATTEMPTS, 0),
         lockoutUntilEpochMillis = prefs.getLong(KEY_LOCKOUT_UNTIL, 0L),
         autoLockTimeoutMillis = prefs.getLong(KEY_AUTO_LOCK_TIMEOUT, 0L),
-        lockOnScreenOff = prefs.getBoolean(KEY_LOCK_ON_SCREEN_OFF, true)
+        lockOnScreenOff = prefs.getBoolean(KEY_LOCK_ON_SCREEN_OFF, true),
+        soundEffectsEnabled = prefs.getBoolean(KEY_SOUND_EFFECTS_ENABLED, true),
+        sqlcipherRawKeyMode = prefs.getBoolean(KEY_SQLCIPHER_RAW_KEY, false)
     )
 
     override fun save(metadata: AuthMetadata) {
@@ -61,6 +65,8 @@ class SharedPreferencesAuthStore(context: Context) : AuthMetadataStore {
             .putLong(KEY_LOCKOUT_UNTIL, metadata.lockoutUntilEpochMillis)
             .putLong(KEY_AUTO_LOCK_TIMEOUT, metadata.autoLockTimeoutMillis)
             .putBoolean(KEY_LOCK_ON_SCREEN_OFF, metadata.lockOnScreenOff)
+            .putBoolean(KEY_SOUND_EFFECTS_ENABLED, metadata.soundEffectsEnabled)
+            .putBoolean(KEY_SQLCIPHER_RAW_KEY, metadata.sqlcipherRawKeyMode)
             .commit()
     }
 
@@ -88,6 +94,8 @@ class SharedPreferencesAuthStore(context: Context) : AuthMetadataStore {
         private const val KEY_LOCKOUT_UNTIL = "lockout_until"
         private const val KEY_AUTO_LOCK_TIMEOUT = "auto_lock_timeout_ms"
         private const val KEY_LOCK_ON_SCREEN_OFF = "lock_on_screen_off"
+        private const val KEY_SOUND_EFFECTS_ENABLED = "sound_effects_enabled"
+        private const val KEY_SQLCIPHER_RAW_KEY = "sqlcipher_raw_key"
     }
 }
 

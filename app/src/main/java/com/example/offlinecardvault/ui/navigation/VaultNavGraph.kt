@@ -40,7 +40,8 @@ fun VaultAppRoot(container: AppContainer) {
             authManager = container.authManager,
             sessionManager = container.sessionManager,
             repository = container.cardRepository,
-            isBiometricHardwareReady = container.isBiometricAvailable
+            isBiometricHardwareReady = container.isBiometricAvailable,
+            soundEffects = container.soundEffects
         )
     }
 
@@ -66,7 +67,8 @@ private fun UnlockedVaultNavHost(container: AppContainer) {
             sessionManager = container.sessionManager,
             repository = container.cardRepository,
             hardwareKeyWrapper = container.cryptoManager,
-            isBiometricHardwareReady = container.isBiometricAvailable
+            isBiometricHardwareReady = container.isBiometricAvailable,
+            soundEffects = container.soundEffects
         )
     }
 
@@ -77,6 +79,7 @@ private fun UnlockedVaultNavHost(container: AppContainer) {
         composable(VaultRoutes.CARD_STACK) {
             CardStackScreen(
                 viewModel = cardStackViewModel,
+                soundEffects = container.soundEffects,
                 onCardSelected = { cardId ->
                     navController.navigate(VaultRoutes.cardDetails(cardId))
                 },

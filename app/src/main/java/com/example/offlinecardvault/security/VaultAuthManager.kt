@@ -84,7 +84,8 @@ class VaultAuthManager(
                     bioWrappedDbKeyIv = null,
                     bioWrappedDbKeyCiphertext = null,
                     failedAttempts = 0,
-                    lockoutUntilEpochMillis = 0L
+                    lockoutUntilEpochMillis = 0L,
+                    sqlcipherRawKeyMode = true
                 )
             )
             dbKey
@@ -269,6 +270,11 @@ class VaultAuthManager(
                 lockOnScreenOff = lockOnScreenOff
             )
         )
+    }
+
+    fun updateSoundPreference(enabled: Boolean) {
+        val meta = store.load()
+        store.save(meta.copy(soundEffectsEnabled = enabled))
     }
 
     fun wipeAllAuthAndKeys() {
